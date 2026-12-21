@@ -1,0 +1,49 @@
+x-app: &app
+  build: .
+  image: anomaly-pipeline
+  depends_on: [kafka, redis]
+  environment: &env
+    KAFKA: kafka:9092
+    REDIS: redis://redis:6379
+    DAY_SECONDS: "720"
+
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 6
+    healthcheck:
+      test: /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+
+  producer:
+    <<: *app
+    command: python -m pipeline.producer
+    depends_on: { kafka: { condition: service_healthy } }
+    environment: { <<: *env, EPS: "12000" }
+
+  detector:
+    <<: *app
+    command: python -m pipeline.detector
+    depends_on: { kafka: { condition: service_healthy }, redis: { condition: service_started } }
+    deploy: { replicas: 3 }
+
+  gateway:
+    <<: *app
+    command: uvicorn pipeline.gateway:app --host 0.0.0.0 --port 8000
+    environment: { REDIS: "redis://redis:6379" }
+    ports: ["8000:8000"]

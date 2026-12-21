@@ -1,0 +1,13 @@
+# Render free web service: the dashboard with the simulator and detector in-process.
+# (The full Kafka + Redis pipeline needs `docker compose up` on a real machine.)
+services:
+  - type: web
+    name: anomaly-pipeline
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: EPS
+        value: "400"
+      - key: TICK
+        value: "0.25"

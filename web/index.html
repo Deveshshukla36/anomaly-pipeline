@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anomaly Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bone:#f2f0ea;--ink:#16150f;--mute:#77736a;--rule:#16150f;--hot:#d9480f;--faint:#dedad0}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bone);color:var(--ink);font:13px/1.35 "JetBrains Mono",ui-monospace,monospace;padding:20px 24px 40px}
+.lbl{font:600 11px "Archivo Narrow",sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
+header{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:10px}
+h1{font:600 30px/1 "Archivo Narrow",sans-serif;letter-spacing:-.01em;text-transform:uppercase}
+h1 small{font:400 12px "JetBrains Mono";letter-spacing:0;text-transform:none;color:var(--mute);margin-left:12px}
+.clock{text-align:right}.clock b{font:600 34px/1 "JetBrains Mono";display:block;font-variant-numeric:tabular-nums}
+#conn::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;background:var(--mute)}
+#conn.on::before{background:var(--ink)}#conn.off{color:var(--hot)}#conn.off::before{background:var(--hot)}
+.grid{display:grid;border-left:1px solid var(--rule);border-top:1px solid var(--rule);margin-top:18px}
+.grid>div{border-right:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:10px 12px;min-width:0}
+.k{grid-template-columns:repeat(6,1fr)}
+.k .v{font:600 28px/1.1 "JetBrains Mono";font-variant-numeric:tabular-nums;margin-top:6px;white-space:nowrap}
+.k .v i{font:400 12px "JetBrains Mono";font-style:normal;color:var(--mute);margin-left:4px}
+.k .sub{color:var(--mute);font-size:11px;margin-top:2px}
+.k canvas{width:100%;height:26px;display:block;margin-top:6px}
+.hot .v{color:var(--hot)}
+.mid{grid-template-columns:2fr 1fr}
+.mid canvas{width:100%;height:230px;display:block;margin-top:8px}
+.legend{float:right;font-size:11px;color:var(--mute)}.legend span{margin-left:14px}
+.legend span::before{content:"";display:inline-block;width:14px;height:0;border-top:2px solid var(--ink);vertical-align:middle;margin-right:5px}
+.legend .d::before{border-top:1px dashed var(--ink)}.legend .h::before{border-top-color:var(--hot)}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+th{text-align:left;font:600 11px "Archivo Narrow";letter-spacing:.09em;text-transform:uppercase;color:var(--mute);padding:4px 8px 6px 0;border-bottom:1px solid var(--ink)}
+td{padding:4px 8px 4px 0;border-bottom:1px solid var(--faint);white-space:nowrap}
+td.r,th.r{text-align:right}
+tr.new{animation:flash 1.2s ease-out}@keyframes flash{from{background:#f6d3c2}to{background:transparent}}
+.tag{font-size:11px;padding:0 4px;border:1px solid var(--ink)}.tag.fp{color:var(--mute);border-color:var(--mute)}
+.bar{display:inline-block;height:7px;background:var(--ink);vertical-align:middle}
+.bar.over{background:var(--hot)}
+footer{margin-top:14px;color:var(--mute);font-size:11px;display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:space-between}
+@media(max-width:900px){.k{grid-template-columns:repeat(2,1fr)}.mid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Anomaly Desk<small>telemetry stream · isolation forest + lstm autoencoder</small></h1>
+  <div class="clock"><span class="lbl">sim time</span><b id="clock">--:--</b><span id="conn" class="lbl">connecting</span></div>
+</header>
+
+<section class="grid k">
+  <div><div class="lbl">Throughput</div><div class="v" id="eps">—</div><canvas id="spk-eps"></canvas></div>
+  <div><div class="lbl">Alert latency p50</div><div class="v" id="lat">—</div><div class="sub" id="lat2">p95 —</div></div>
+  <div id="alcell"><div class="lbl">Alerts / min</div><div class="v" id="apm">—</div><canvas id="spk-al"></canvas></div>
+  <div><div class="lbl">Precision (live)</div><div class="v" id="prec">—</div><div class="sub" id="rec">recall —</div></div>
+  <div><div class="lbl">Batch score time</div><div class="v" id="bms">—</div><div class="sub">median per poll</div></div>
+  <div><div class="lbl">Detector workers</div><div class="v" id="wk">—</div><div class="sub" id="wkn">&nbsp;</div></div>
+</section>
+
+<section class="grid mid">
+  <div>
+    <span class="lbl">Ensemble score, last 4 min</span>
+    <span class="legend"><span>p99</span><span class="d">median</span><span class="h">threshold</span></span>
+    <canvas id="env"></canvas>
+  </div>
+  <div>
+    <span class="lbl">Threshold by hour of day</span>
+    <canvas id="hrs"></canvas>
+  </div>
+</section>
+
+<section class="grid" style="grid-template-columns:1fr">
+  <div>
+    <span class="lbl">Alert log</span>
+    <table>
+      <thead><tr><th>Received</th><th>Sensor</th><th>Signal</th><th class="r">Score</th><th>vs threshold</th><th class="r">IF z</th><th class="r">AE z</th><th class="r">Latency</th><th>Label</th><th>Worker</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+  </div>
+</section>
+<footer><span>Label column uses the simulator's ground truth; production traffic would not have it.</span><span id="seen">0 alerts received</span></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString("en-US");
+const css = getComputedStyle(document.documentElement);
+const C = {ink: css.getPropertyValue("--ink"), hot: css.getPropertyValue("--hot"), mute: css.getPropertyValue("--mute"), faint: css.getPropertyValue("--faint")};
+
+const workers = new Map(), env = [], epsHist = [], alHist = [], lats = [];
+let thr = Array(24).fill(null), hour = 6, seen = 0, alertTimes = [];
+
+function ctx2d(cv) {
+  const r = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * r) { cv.width = w * r; cv.height = h * r; }
+  const c = cv.getContext("2d"); c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
+  return [c, w, h];
+}
+
+function spark(cv, data, color) {
+  const [c, w, h] = ctx2d(cv); if (data.length < 2) return;
+  const mx = Math.max(...data) || 1, n = 60;
+  c.strokeStyle = color; c.lineWidth = 1.25; c.beginPath();
+  data.slice(-n).forEach((v, i, a) => c.lineTo(i * w / (n - 1) + (n - a.length) * w / (n - 1), h - 2 - v / mx * (h - 4)));
+  c.stroke();
+}
+
+function drawEnv() {
+  const [c, w, h] = ctx2d($("env")); const pad = 28;
+  const pts = env.slice(-240); if (pts.length < 2) return;
+  const vals = pts.flatMap(p => [p.p50, p.p99, p.thr ?? p.p99]);
+  const lo = Math.min(...vals) - .2, hi = Math.max(...vals) + .2;
+  const X = i => pad + i * (w - pad) / 239, Y = v => h - 16 - (v - lo) / (hi - lo) * (h - 24);
+  c.font = "10px JetBrains Mono"; c.fillStyle = C.mute; c.strokeStyle = C.faint; c.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); c.beginPath(); c.moveTo(pad, y); c.lineTo(w, y); c.stroke(); c.fillText(v.toFixed(1), 0, y + 3); }
+  const off = 240 - pts.length;
+  const line = (key, col, dash, lw) => { c.setLineDash(dash); c.strokeStyle = col; c.lineWidth = lw; c.beginPath();
+    pts.forEach((p, i) => p[key] != null && (key === "thr" && i ? (c.lineTo(X(i + off), Y(pts[i - 1][key])), c.lineTo(X(i + off), Y(p[key]))) : c.lineTo(X(i + off), Y(p[key])))); c.stroke(); };
+  line("thr", C.hot, [], 1.5); line("p50", C.ink, [3, 3], 1); line("p99", C.ink, [], 1.5); c.setLineDash([]);
+  c.fillStyle = C.mute; c.fillText("−4 min", pad, h - 2); c.fillText("now", w - 22, h - 2);
+}
+
+function drawHours() {
+  const [c, w, h] = ctx2d($("hrs")); const v = thr.filter(x => x != null); if (!v.length) return;
+  const mx = Math.max(...v), mn = Math.min(...v) - .3, bw = (w - 26) / 24;
+  c.font = "10px JetBrains Mono";
+  thr.forEach((t, i) => {
+    if (t == null) return; const bh = (t - mn) / (mx - mn) * (h - 30);
+    c.fillStyle = i === Math.floor(hour) ? C.hot : C.ink; c.fillRect(26 + i * bw + 1, h - 16 - bh, bw - 2, bh);
+    if (i % 6 === 0) { c.fillStyle = C.mute; c.fillText(String(i).padStart(2, "0"), 26 + i * bw, h - 3); }
+  });
+  c.fillStyle = C.mute; c.fillText(mx.toFixed(1), 0, 12); c.fillText(mn.toFixed(1), 0, h - 18);
+}
+
+function onStats(s) {
+  workers.set(s.w, s); hour = s.h;
+  $("clock").textContent = String(Math.floor(hour)).padStart(2, "0") + ":" + String(Math.floor(hour % 1 * 60)).padStart(2, "0");
+  for (const [k, v] of workers) if (Date.now() - v.t > 5000) workers.delete(k);
+  const ws = [...workers.values()], sum = k => ws.reduce((a, b) => a + b[k], 0);
+  if (s.w !== ws[0].w) return; // one aggregate tick per second, driven by the first worker
+  const eps = sum("eps"); epsHist.push(eps); if (epsHist.length > 300) epsHist.shift();
+  $("eps").innerHTML = fmt(eps) + "<i>ev/s</i>"; spark($("spk-eps"), epsHist, C.ink);
+  $("bms").innerHTML = (sum("batch_ms") / ws.length).toFixed(1) + "<i>ms</i>";
+  $("wk").textContent = ws.length; $("wkn").textContent = ws.map(w => w.w.slice(0, 8)).join(" · ");
+  const tp = sum("tp"), fp = sum("fp"), fn = sum("fn");
+  window._acc = window._acc || {tp: 0, fp: 0, fn: 0}; _acc.tp += tp; _acc.fp += fp; _acc.fn += fn;
+  $("prec").innerHTML = _acc.tp + _acc.fp ? (100 * _acc.tp / (_acc.tp + _acc.fp)).toFixed(1) + "<i>%</i>" : "—";
+  $("rec").textContent = "recall " + (_acc.tp + _acc.fn ? (100 * _acc.tp / (_acc.tp + _acc.fn)).toFixed(1) + "%" : "—");
+  alHist.push(sum("alerts")); if (alHist.length > 300) alHist.shift();
+  spark($("spk-al"), alHist, C.hot);
+  thr = s.thr; env.push({p50: sum("p50") / ws.length, p99: Math.max(...ws.map(w => w.p99)), thr: thr[Math.floor(hour)]});
+  if (env.length > 240) env.shift();
+  drawEnv(); drawHours();
+}
+
+function onAlert(a) {
+  seen++; const now = Date.now(), lat = now - a.t;
+  lats.push(lat); if (lats.length > 500) lats.shift();
+  alertTimes.push(now);
+  const over = Math.min(1, (a.score - a.thr) / 3), tr = document.createElement("tr"); tr.className = "new";
+  tr.innerHTML = `<td>${new Date(now).toTimeString().slice(0, 8)}</td><td>s-${String(a.s).padStart(3, "0")}</td><td>${a.feat}</td>
+    <td class="r">${a.score.toFixed(2)}</td><td><span class="bar" style="width:${(a.thr / (a.score + .01)) * 60}px"></span><span class="bar over" style="width:${8 + over * 40}px"></span></td>
+    <td class="r">${a.if.toFixed(1)}</td><td class="r">${a.ae.toFixed(1)}</td><td class="r">${lat} ms</td>
+    <td><span class="tag ${a.truth ? "" : "fp"}">${a.truth ? "injected" : "false pos"}</span></td><td>${a.w.slice(0, 8)}</td>`;
+  const log = $("log"); log.prepend(tr); while (log.children.length > 14) log.lastChild.remove();
+}
+
+setInterval(() => {
+  const now = Date.now(); alertTimes = alertTimes.filter(t => now - t < 60000);
+  $("apm").textContent = fmt(alertTimes.length);
+  if (lats.length) { const s = [...lats].sort((a, b) => a - b), q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))];
+    $("lat").innerHTML = q(.5) + "<i>ms</i>"; $("lat2").textContent = `p95 ${q(.95)} ms · n=${s.length}`; }
+  $("seen").textContent = fmt(seen) + " alerts received";
+}, 1000);
+
+(function connect() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onopen = () => { $("conn").textContent = "live"; $("conn").className = "lbl on"; };
+  ws.onclose = () => { $("conn").textContent = "reconnecting"; $("conn").className = "lbl off"; setTimeout(connect, 1500); };
+  ws.onmessage = e => { const m = JSON.parse(e.data); m.ch === "stats" ? onStats(m) : onAlert(m); };
+})();
+addEventListener("resize", () => { drawEnv(); drawHours(); });
+</script>
+</body>
+</html>
