@@ -1,5 +1,7 @@
 # anomaly-pipeline
 
+**Live demo:** https://anomaly-pipeline.onrender.com — the dashboard with the simulator and detector running in-process (no Kafka). Free hosting: the first visit after 15 idle minutes takes about a minute to wake up.
+
 Streaming anomaly detection over service telemetry. A producer pushes ~12k events/s
 into Kafka; detector replicas score every event with an Isolation Forest and an LSTM
 autoencoder running side by side, compare the result against a threshold learned
